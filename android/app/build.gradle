@@ -17,7 +17,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Must be higher than the last Play upload (WebIntoApp 3.4 = 30400).
-        versionCode 30506
+        versionCode 30508
         versionName "3.5"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -38,8 +38,10 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8 shrinks and obfuscates the Java code; Play flags apps without it.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // Left unsigned until keystore.properties has its passwords; Play rejects debug keys.
             if (hasReleaseSigning) {
                 signingConfig signingConfigs.release

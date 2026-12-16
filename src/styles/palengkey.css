@@ -1106,3 +1106,14 @@ body.pk { margin: 0; background: var(--white); color: var(--ink); font-family: v
   :where(body.pk) .payment-list label { grid-template-columns: auto 60px 1fr; }
   :where(body.pk) .payment-list label > .pay-badge { width: 56px; height: 32px; }
 }
+
+/* Search fields sit on white boxes, but some live inside white-text heroes and
+   would inherit that white. Pin dark text so typing stays visible. */
+:where(body.pk) .search-box input,
+:where(body.pk) .recipe-search input,
+:where(body.pk) .catalog-search input,
+:where(body.pk) .picker-search input { color: var(--ink); caret-color: var(--teal); -webkit-text-fill-color: var(--ink); }
+:where(body.pk) .search-box input::placeholder,
+:where(body.pk) .recipe-search input::placeholder,
+:where(body.pk) .catalog-search input::placeholder,
+:where(body.pk) .picker-search input::placeholder { color: #98a3a4; -webkit-text-fill-color: #98a3a4; }
