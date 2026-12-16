@@ -16,7 +16,10 @@ return new class extends Migration
     {
         Schema::table('vouchers', function (Blueprint $table) {
             if (! Schema::hasColumn('vouchers', 'for_specific_customers')) {
-                $table->boolean('for_specific_customers')->default(false)->after('is_public');
+                $column = $table->boolean('for_specific_customers')->default(false);
+                if (Schema::hasColumn('vouchers', 'is_public')) {
+                    $column->after('is_public');
+                }
             }
         });
 

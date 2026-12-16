@@ -75,4 +75,16 @@ return [
         'enforce' => env('RIDER_API_AUTH_ENFORCED', false),
     ],
 
+    // Review/demo account for App Store / Play review, where the tester can't
+    // receive the real OTP. Set REVIEW_OTP_EMAIL to let that one account log in
+    // with no OTP step at all (the token is issued straight from /login).
+    // REVIEW_OTP_CODE is optional: if set, that fixed code also works on the OTP
+    // screen as a fallback. Off unless the email is set; only this exact email
+    // is affected. Leave both unset in production once review is done, then run
+    // config:cache. The CODE, if used, is a secret.
+    'review_account' => [
+        'email' => env('REVIEW_OTP_EMAIL'),
+        'code' => env('REVIEW_OTP_CODE'),
+    ],
+
 ];

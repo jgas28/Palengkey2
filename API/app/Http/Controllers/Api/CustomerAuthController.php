@@ -132,6 +132,13 @@ class CustomerAuthController extends Controller
             return response()->json(['message' => 'Incorrect email or password.', 'error_code' => 'invalid_credentials'], 401);
         }
 
+        // Review/demo account skips the OTP step entirely (App Store / Play
+        // review): issue the token now so the app goes straight in, no code.
+        // Only the one allow-listed email, and only when it is configured.
+        if ($this->isReviewAccount($email) && $request->filled('device_id')) {
+            return response()->json($this->completeDeviceLogin($customer, $request));
+        }
+
         // Every login requires a fresh OTP challenge (2FA) — withhold the token
         // until it's verified via /customer/verify/otp. The device_id carried in
         // that verification call is what actually issues the token/device record
@@ -261,12 +268,23 @@ class CustomerAuthController extends Controller
             'platform' => 'nullable|string',
         ]);
 
-        $customer = Customer::whereRaw('LOWER(email) = ?', [strtolower($request->email)])->first();
+        $email = strtolower(trim($request->email));
+        $customer = Customer::whereRaw('LOWER(email) = ?', [$email])->first();
 
         // Same answer as a wrong code: don't reveal which emails have accounts.
         if (! $customer) {
             return response()->json(['message' => 'Invalid OTP.'], 422);
         }
+
+        // Review/demo account: the one allow-listed email accepts a fixed code
+        // (no emailed OTP needed) so app reviewers can sign in. Skips the whole
+        // DB-OTP check below, then falls through to the normal token issuance.
+        $review = config('services.review_account');
+        $isReviewBypass = ! empty($review['email']) && ! empty($review['code'])
+            && hash_equals(strtolower(trim($review['email'])), $email)
+            && hash_equals((string) $review['code'], (string) $request->otp);
+
+        if (! $isReviewBypass) {
 
         if (! $customer->otp_code || ! $customer->otp_expires_at) {
             return response()->json(['message' => 'No OTP has been sent. Please request a code first.'], 422);
@@ -291,6 +309,8 @@ class CustomerAuthController extends Controller
             return response()->json(['message' => 'Invalid OTP.'], 422);
         }
 
+        } // end normal OTP verification (skipped for the review account)
+
         $customer->update([
             'email_verified_at' => now(),
             'phone_verified_at' => $customer->phone ? now() : $customer->phone_verified_at,
@@ -306,31 +326,60 @@ class CustomerAuthController extends Controller
         // request carries a valid session already — not by verification_status,
         // since OTP is required for every login regardless of status.
         if (! $request->user('sanctum') && $request->filled('device_id')) {
-            $tokenId = $this->extractTokenId(
-                $token = $customer->createToken($request->device_id, ['*'], now()->addYears(1))->plainTextToken
-            );
-
-            CustomerDevice::updateOrCreate(
-                ['customer_id' => $customer->id, 'device_id' => $request->device_id],
-                [
-                    'device_name' => $request->device_name,
-                    'platform' => $request->platform,
-                    'token_id' => $tokenId,
-                    'last_used_at' => now(),
-                    'token_version' => $customer->token_version,
-                ]
-            );
-
-            $this->mergeGuestCart($customer, $request->device_id);
-
-            return response()->json([
-                'token' => $token,
-                'user' => $this->userPayload($customer),
-            ]);
+            return response()->json($this->completeDeviceLogin($customer, $request));
         }
 
         // Plain post-registration verification — no token yet, caller re-fetches me().
         return response()->json($customer->fresh());
+    }
+
+    /**
+     * Is this the configured review/demo account (and is the feature on)?
+     * Off unless REVIEW_OTP_EMAIL is set, and only this exact email matches.
+     */
+    private function isReviewAccount(string $email): bool
+    {
+        $configured = config('services.review_account.email');
+
+        return ! empty($configured)
+            && hash_equals(strtolower(trim($configured)), strtolower(trim($email)));
+    }
+
+    /**
+     * Issue a session token for a device and merge the guest cart — the final
+     * step shared by a verified OTP login and the review-account shortcut.
+     */
+    private function completeDeviceLogin(Customer $customer, Request $request): array
+    {
+        $customer->update([
+            'email_verified_at' => $customer->email_verified_at ?? now(),
+            'phone_verified_at' => $customer->phone ? ($customer->phone_verified_at ?? now()) : $customer->phone_verified_at,
+            'otp_code' => null,
+            'otp_expires_at' => null,
+            'otp_attempts' => 0,
+        ]);
+
+        $tokenId = $this->extractTokenId(
+            $token = $customer->createToken($request->device_id, ['*'], now()->addYears(1))->plainTextToken
+        );
+
+        CustomerDevice::updateOrCreate(
+            ['customer_id' => $customer->id, 'device_id' => $request->device_id],
+            [
+                'device_name' => $request->device_name,
+                'platform' => $request->platform,
+                'token_id' => $tokenId,
+                'last_used_at' => now(),
+                'token_version' => $customer->token_version,
+            ]
+        );
+
+        $this->mergeGuestCart($customer, $request->device_id);
+
+        return [
+            'token' => $token,
+            'user' => $this->userPayload($customer),
+        ];
     }
 
     /*
