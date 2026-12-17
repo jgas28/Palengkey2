@@ -12,6 +12,9 @@ $invoiceVat = (float) ($order->vat ?? 0);
 $invoiceVoucherDiscount = (float) ($order->voucher_discount ?? 0);
 
 $uom = fn ($item) => $item->unit_name ?: ($item->item?->unit?->short_name ?? $item->item?->unit?->name ?? '-');
+// Actual amount ordered (e.g. 0.5 kg) — item_quantity is always 1, so it is
+// price x quantity that equals the line subtotal. Trim trailing zeros for print.
+$qtyFmt = fn ($item) => rtrim(rtrim(number_format((float) $item->quantity, 3, '.', ''), '0'), '.') ?: '0';
 // Raw (vendor) price per unit for the picking list: the price recorded at
 // checkout, or the customer price without the markup for older orders.
 $rawPrice = fn ($item) => $item->vendor_list_price !== null
@@ -93,12 +96,13 @@ $rawPrice = fn ($item) => $item->vendor_list_price !== null
             word-wrap: break-word;
         }
 
-        .notes { width: 44%; }
+        .notes { width: 32%; }
         .item-name { width: 20%; }
         .qty { width: 8%; text-align: center; }
         .uom { width: 10%; text-align: center; }
-        .price { width: 12%; text-align: right; }
-        .check { width: 6%; text-align: center; }
+        .price { width: 11%; text-align: right; }
+        .amount { width: 12%; text-align: right; }
+        .check { width: 7%; text-align: center; }
 
         .check-box {
             display: inline-block;
@@ -280,7 +284,8 @@ $rawPrice = fn ($item) => $item->vendor_list_price !== null
                 <th class="item-name">Item Name</th>
                 <th class="qty">Qty</th>
                 <th class="uom">UOM</th>
-                <th class="price">Price</th>
+                <th class="price">Unit Price</th>
+                <th class="amount">Amount</th>
                 <th class="check">Check</th>
                 <th class="notes">Special Instructions</th>
             </tr>
@@ -288,12 +293,16 @@ $rawPrice = fn ($item) => $item->vendor_list_price !== null
         <tbody>
             @php $pickingTotal = 0; @endphp
             @forelse($order->items as $item)
-                @php $pickingTotal += $rawPrice($item) * (float) $item->item_quantity; @endphp
+                @php
+                    $pickingLine = $rawPrice($item) * (float) $item->quantity;
+                    $pickingTotal += $pickingLine;
+                @endphp
                 <tr>
                     <td class="item-name">{{ strtoupper($item->item_name) }}</td>
-                    <td class="qty">{{ $item->item_quantity }}</td>
+                    <td class="qty">{{ $qtyFmt($item) }}</td>
                     <td class="uom">{{ $uom($item) }}</td>
                     <td class="price">&#8369;{{ number_format($rawPrice($item), 2) }}</td>
+                    <td class="amount">&#8369;{{ number_format($pickingLine, 2) }}</td>
                     <td class="check"><span class="check-box"></span></td>
                     <td class="notes">
                         @if($item->selected_size)
@@ -306,7 +315,7 @@ $rawPrice = fn ($item) => $item->vendor_list_price !== null
                 </tr>
             @empty
                 <tr>
-                    <td colspan="6" style="text-align: center; color: #999;">No items</td>
+                    <td colspan="7" style="text-align: center; color: #999;">No items</td>
                 </tr>
             @endforelse
         </tbody>
@@ -355,7 +364,8 @@ $rawPrice = fn ($item) => $item->vendor_list_price !== null
                 <th class="item-name">Item Name</th>
                 <th class="qty">Qty</th>
                 <th class="uom">UOM</th>
-                <th class="price">Price</th>
+                <th class="price">Unit Price</th>
+                <th class="amount">Amount</th>
                 <th class="check">Check</th>
                 <th class="notes">Special Instructions</th>
             </tr>
@@ -364,9 +374,10 @@ $rawPrice = fn ($item) => $item->vendor_list_price !== null
             @forelse($order->items as $item)
                 <tr>
                     <td class="item-name">{{ strtoupper($item->item_name) }}</td>
-                    <td class="qty">{{ $item->item_quantity }}</td>
+                    <td class="qty">{{ $qtyFmt($item) }}</td>
                     <td class="uom">{{ $uom($item) }}</td>
                     <td class="price">&#8369;{{ number_format((float) ($item->price_at_purchase ?? $item->price), 2) }}</td>
+                    <td class="amount">&#8369;{{ number_format((float) $item->subtotal, 2) }}</td>
                     <td class="check"><span class="check-box"></span></td>
                     <td class="notes">
                         @if($item->selected_size)
@@ -379,7 +390,7 @@ $rawPrice = fn ($item) => $item->vendor_list_price !== null
                 </tr>
             @empty
                 <tr>
-                    <td colspan="6" style="text-align: center; color: #999;">No items</td>
+                    <td colspan="7" style="text-align: center; color: #999;">No items</td>
                 </tr>
             @endforelse
         </tbody>
@@ -453,7 +464,7 @@ $rawPrice = fn ($item) => $item->vendor_list_price !== null
                                     <tr>
                                         <td class="label-meta-cell">
                                             <div class="label-title">Net Weight ({{ strtoupper($labelUnit) }})</div>
-                                            <div class="label-meta-value">{{ number_format((float) $item->item_quantity, 2) }} {{ $labelUnit }}</div>
+                                            <div class="label-meta-value">{{ $qtyFmt($item) }} {{ $labelUnit }}</div>
                                         </td>
                                         <td class="label-meta-cell" style="padding-right: 0;">
                                             <div class="label-title">Packed Date</div>
